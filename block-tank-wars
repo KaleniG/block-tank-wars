@@ -32,8 +32,8 @@ usage() {
   cat <<'USAGE'
 Usage: block-tank-wars [command]
 
-  play               start the game (default)
-  choose             ask whether to start it in full screen or in a window
+  choose             ask whether to start it in full screen or in a window (default)
+  play               start it in full screen
   window [SIZE]      start it in a window; SIZE is 960x540 if you don't say
   install [FILE]     set everything up; FILE is block-tank-wars-3-5.apk
   menu               add the game to your app menu (not needed on NixOS)
@@ -366,7 +366,7 @@ cmd_status() {
   echo "KVM     : $(if [ -w /dev/kvm ]; then echo 'works'; else echo 'not available'; fi)"
 }
 
-case "${1:-play}" in
+case "${1:-choose}" in
   play) cmd_play ;;
   choose) cmd_choose ;;
   window)

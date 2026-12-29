@@ -169,10 +169,10 @@ knows as a gamepad should work.
 saves your progress. The window disappears at once, and the machine turns itself off three
 seconds later.
 
-**Full screen or a small window:** started from the app menu, the game asks. The window is about as
-large as a phone, and you can make it larger or smaller. To skip the question, right-click the game
-in the app menu, or run `block-tank-wars` or `block-tank-wars window`. The picture always has the
-16:9 shape of a phone's screen; on other screens it has black bars.
+**Full screen or a small window:** the game asks when it starts. The window is about as large
+as a phone, and you can make it larger or smaller. To skip the question, right-click the game in the
+app menu, or run `block-tank-wars play` or `block-tank-wars window`. The picture always has the 16:9
+shape of a phone's screen; on other screens it has black bars.
 
 **The game opens in a second or two**, because Android has already been started: after each
 game, that is done for the next one, in the background. It takes about half a minute and keeps
@@ -185,8 +185,8 @@ screen, doesn't fit the controls here. *Online game* doesn't work.
 All commands:
 
 ```
-block-tank-wars                  start the game in full screen
-block-tank-wars choose           ask whether to use full screen or a window
+block-tank-wars                  start the game; asks whether to use full screen or a window
+block-tank-wars play             start it in full screen
 block-tank-wars window [SIZE]    start it in a window, 960x540 if you don't say how large
 block-tank-wars install [FILE]   set everything up from block-tank-wars-3-5.apk
 block-tank-wars menu             add the game to the app menu (not needed on NixOS)
