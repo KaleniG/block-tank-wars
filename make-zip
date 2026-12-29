@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Packs this folder together with the game into dist/block-tank-wars.zip, for playing on
+# another computer of yours: ./make-zip block-tank-wars-3-5.apk
+set -euo pipefail
+
+name="block-tank-wars-3-5.apk"
+sha256="7412f64b0500de33a3dcc5025d58e64696f97a8ca1816b28c8a03798727daa42"
+
+[ "$#" -eq 1 ] || { echo "Usage: ./make-zip $name" >&2; exit 2; }
+# Only that one file; nothing else ends up in there by accident.
+if [ "$(sha256sum "$1" | cut -d' ' -f1)" != "$sha256" ]; then
+  echo "make-zip: $1 is not the file this was made for" >&2
+  exit 1
+fi
+
+here="$(cd "$(dirname "$0")" && pwd)"
+folder="$here/dist/block-tank-wars"
+mkdir -p "$folder/nix" "$folder/android"
+cp "$1" "$folder/$name"
+chmod 644 "$folder/$name"
+
+cd "$here"
+cp README.md LICENSE block-tank-wars icon.png package.nix flake.nix flake.lock make-zip "$folder/"
+cp nix/module.nix "$folder/nix/"
+cp android/* "$folder/android/"
+# FS: leave out what an older zip still had
+(cd dist && zip -qr9 -FS block-tank-wars.zip block-tank-wars)
+echo "dist/block-tank-wars.zip"
