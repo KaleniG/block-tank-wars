@@ -21,8 +21,8 @@ internet connection, so there are no ads, and nothing is sent anywhere.
 
 ## What you need
 
-The game itself. It is not in the git repository; the zip version of this folder has it next
-to this README.
+The game itself. It is not in the git repository; the zip version of this project has it in
+the folder `Game`.
 
 | File | Size | SHA-256 |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ sudo adduser "$USER" kvm    # then log out and back in
 Then, in the folder with this README:
 
 ```sh
-./block-tank-wars install block-tank-wars-3-5.apk
+./block-tank-wars install    # with the .apk file behind it, if it is not in Game or Downloads
 ./block-tank-wars menu    # adds it to your app menu
 ./block-tank-wars         # starts it
 ```
@@ -262,5 +262,5 @@ one, on NixOS.
 - Android-x86 is free software with parts by Google that aren't. It is not included; it is
   downloaded from the project's own page on SourceForge.
 
-`./make-zip block-tank-wars-3-5.apk` packs this folder together with the game into a zip in
+`./make-zip block-tank-wars-3-5.apk` packs this project together with the game into a zip in
 `dist/`, for your own computers (needs `zip`).

@@ -40,8 +40,8 @@ Usage: block-tank-wars [command]
   prepare            get the next start ready; happens by itself after each game
   status             show what is installed where
 
-Without FILE, the game is looked for next to this script, in the current folder and
-in your Downloads.
+Without FILE, the game is looked for in the folder Game, next to this script, in the
+current folder and in your Downloads.
 USAGE
 }
 
@@ -77,7 +77,7 @@ find_apk() { # [PATH GIVEN BY THE USER]
     printf '%s\n' "$1"
     return
   fi
-  for f in "$here/$apk_name" "$PWD/$apk_name" "$HOME/Downloads/$apk_name" "$data/$apk_name"; do
+  for f in "$here/Game/$apk_name" "$here/$apk_name" "$PWD/Game/$apk_name" "$PWD/$apk_name" "$HOME/Downloads/$apk_name" "$data/$apk_name"; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; return; fi
   done
   die "$apk_name not found. Run: $me install /path/to/$apk_name"
