@@ -4,7 +4,12 @@
  *
  * Any gamepad that Linux knows works, and it can be plugged in or switched on later.
  * While the game runs, nothing else gets to see it.
+ *
+ * It also passes on when the game is being left, in both directions: SIGUSR1 leaves the
+ * game (the button that closes the window), and when the machine says that it is going to
+ * turn itself off, QEMU gets SIGUSR2, which makes window.c hide the window.
  */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -28,6 +33,24 @@ static struct pad {
   double min[ABS_CNT], max[ABS_CNT], axis[ABS_CNT];
   int button[KEY_CNT];
 } pads[DEVICES];
+
+static volatile sig_atomic_t leave;
+static void on_leave(int sig) { (void)sig; leave = 1; }
+
+/* Only if QEMU does something with that signal; otherwise it would end at once. */
+static void hide_window(int machine) {
+  struct ucred qemu;
+  socklen_t size = sizeof qemu;
+  char path[40], line[128];
+  unsigned long long caught = 0;
+  if (getsockopt(machine, SOL_SOCKET, SO_PEERCRED, &qemu, &size) < 0) return;
+  snprintf(path, sizeof path, "/proc/%d/status", (int)qemu.pid);
+  FILE *f = fopen(path, "r");
+  if (!f) return;
+  while (fgets(line, sizeof line, f)) if (sscanf(line, "SigCgt: %llx", &caught) == 1) break;
+  fclose(f);
+  if (caught >> (SIGUSR2 - 1) & 1) kill(qemu.pid, SIGUSR2);
+}
 
 static double now(void) {
   struct timespec t;
@@ -87,6 +110,7 @@ int main(int argc, char **argv) {
   unsigned char last[8] = {0};
   if (argc != 2) { fprintf(stderr, "Usage: gamepad SOCKET\n"); return 2; }
   signal(SIGPIPE, SIG_DFL);
+  signal(SIGUSR1, on_leave);
   snprintf(to.sun_path, sizeof to.sun_path, "%s", argv[1]);
   int out = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   for (int tries = 0; connect(out, (struct sockaddr *)&to, sizeof to) < 0; tries++) {
@@ -94,7 +118,7 @@ int main(int argc, char **argv) {
     usleep(100000);
   }
   for (;;) {
-    struct pollfd fds[DEVICES + 1] = {{.fd = out, .events = 0}};
+    struct pollfd fds[DEVICES + 1] = {{.fd = out, .events = POLLIN}};
     int which[DEVICES + 1], n = 1;
     double t = now();
     if (t - looked > 1) { look_for_gamepads(); looked = t; }
@@ -102,7 +126,12 @@ int main(int argc, char **argv) {
       fds[n] = (struct pollfd){.fd = pads[i].fd, .events = POLLIN}; which[n++] = i;
     }
     poll(fds, n, 100);
-    if (fds[0].revents) return 0; /* the machine was turned off */
+    if (fds[0].revents) {
+      char said[64];
+      ssize_t got = read(out, said, sizeof said);
+      if (got <= 0 && errno != EINTR) return 0; /* the machine was turned off */
+      if (got > 0 && memchr(said, 'Q', got)) hide_window(out);
+    }
     for (int i = 1; i < n; i++) if (fds[i].revents) {
       struct pad *p = &pads[which[i]];
       struct input_event e[64];
@@ -132,6 +161,7 @@ int main(int argc, char **argv) {
     if (!both) held = 0;
     else if (!held) held = t;
     else if (t - held > QUIT) buttons |= 8;
+    if (leave) buttons |= 8;
 
     unsigned char m[8] = {0xA5, s[0], s[1], s[2], s[3], cross, buttons, 0x11};
     for (int i = 0; i < 7; i++) m[7] += m[i];

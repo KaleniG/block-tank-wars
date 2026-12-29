@@ -186,7 +186,13 @@ static int scale(int d, int axis, int v, int lo, int hi) {
   return lo + (int)((float)(v - min) * (float)(hi - lo) / (float)range);
 }
 
-static void quit(void) { exit_(42); } /* the script around this one saves and turns off */
+static int line_fd = -1;
+
+/* The script around this one saves and turns off; the window can already go */
+static void quit(void) {
+  if (line_fd >= 0) write_(line_fd, "Q", 1);
+  exit_(42);
+}
 
 static void handle(int d, struct event *e) {
   int v = e->value;
@@ -214,7 +220,6 @@ static float root(float v) { __asm__("sqrtss %0, %0" : "+x"(v)); return v; }
 
 /* The gamepad: gamepad.c, outside of this machine, sends what it does as 8 bytes over
  * a serial line: a mark, both sticks, the cross and the buttons, and a checksum. */
-static int line_fd = -1;
 static void open_line(void) {
   struct { unsigned iflag, oflag, cflag, lflag; unsigned char line, cc[19]; } raw;
   line_fd = open_("/dev/ttyS1", O_RDWR | O_NONBLOCK);

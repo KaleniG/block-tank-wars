@@ -33,6 +33,7 @@ setup() {
 }
 
 off() {
+  echo Q > /dev/ttyS1 # the window can go
   # Leaving the game is what makes it save
   input keyevent KEYCODE_HOME
   sleep 1.5
@@ -44,23 +45,30 @@ off() {
   reboot -p
 }
 
-# Fill the unused memory with zeros once: that way it takes no space in the file
+# Fill most of the unused memory with zeros once: that way it takes no space in the file.
+# Not all of it, or Android, which is still busy starting, comes to a standstill.
 clear_memory() {
   mount -t tmpfs -o size=2g tmpfs /btw/zeros
   sync
   echo 3 > /proc/sys/vm/drop_caches
   free=$(sed -n 's/MemFree: *\([0-9]*\) kB/\1/p' /proc/meminfo)
-  dd if=/dev/zero of=/btw/zeros/file bs=1048576 count=$((free / 1024 - 250)) 2>/dev/null
+  dd if=/dev/zero of=/btw/zeros/file bs=1048576 count=$((free / 1024 - 600)) 2>/dev/null &
+  tries=0
+  while [ -d /proc/$! ] && [ $tries -lt 30 ]; do sleep 0.1; tries=$((tries + 1)); done
+  kill -9 $! 2>/dev/null
+  rm /btw/zeros/file
   umount /btw/zeros
 }
 
 play() {
+  # No home screen behind the game, just the black wallpaper
+  pm disable com.android.launcher3 >/dev/null 2>&1
   size=$(sed "s/.*video=\([0-9x]*\).*/\1/" /proc/cmdline)
   /btw/controls ${size%x*} ${size#*x} &
   controls=$!
   am start -n $game/com.unity3d.player.UnityPlayerNativeActivity
   sleep 5
-  while [ -d /proc/$controls ] && pidof $game >/dev/null; do sleep 0.5; done
+  while [ -d /proc/$controls ] && pidof $game >/dev/null; do sleep 0.2; done
   off
 }
 

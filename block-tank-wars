@@ -10,6 +10,7 @@ set -euo pipefail
 data="${BLOCKTANKWARS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/block-tank-wars}"
 case "$data" in /*) ;; *) data="$PWD/$data" ;; esac
 size="${BLOCKTANKWARS_SIZE:-auto}"
+window="${BLOCKTANKWARS_WINDOW:-}" # empty: full screen
 quick="${BLOCKTANKWARS_QUICKSTART:-1}"
 qemu="${QEMU:-qemu-system-x86_64}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,6 +31,7 @@ usage() {
 Usage: block-tank-wars [command]
 
   play               start the game (default)
+  window [SIZE]      start it in a window; SIZE is 960x540 if you don't say
   install [FILE]     set everything up; FILE is block-tank-wars-3-5.apk
   menu               add the game to your app menu (not needed on NixOS)
   prepare            get the next start ready; happens by itself after each game
@@ -82,7 +84,7 @@ is_file() { [ "$(sha256sum "$1" | cut -d' ' -f1)" = "$2" ]; }
 
 # Android-x86 and our two small programs. Only without Nix.
 make_system() {
-  [ ! -f "$system/initrd.img" ] || return 0
+  if [ -f "$system/initrd.img" ] && [ -f "$system/window.so" ]; then return; fi
   [ -z "${BLOCKTANKWARS_SYSTEM:-}" ] || die "nothing found in $system"
   need curl bsdtar cpio gzip gcc
   mkdir -p "$system/extra/btw" "$system/extra/scripts"
@@ -105,6 +107,7 @@ make_system() {
 picture_size() {
   local card mode w h width=1280 most=0
   if [ "$size" != auto ]; then echo "$size"; return; fi
+  if [ -n "$window" ]; then echo 1280x720; return; fi # like a phone
   for card in /sys/class/drm/card*-*; do
     [ "$(cat "$card/status" 2>/dev/null)" = connected ] || continue
     mode="$(head -n 1 "$card/modes" 2>/dev/null)"
@@ -125,7 +128,7 @@ machine() { # MODE [more options of QEMU]
   shift
   cpus="$(nproc)"
   [ "$cpus" -le 8 ] || cpus=8
-  exec ${limit:-} "$qemu" -name "Block Tank Wars" -enable-kvm -cpu host -smp "$cpus" -m 2048 \
+  exec ${limit:-} env ${preload:+"LD_PRELOAD=$preload"} "$qemu" -name "Block Tank Wars" -enable-kvm -cpu host -smp "$cpus" -m 2048 \
     -machine pc,vmport=off,i8042=off -nodefaults -no-user-config -nic none -vga std \
     -kernel "$system/kernel" -initrd "$system/initrd.img" \
     -append "root=/dev/ram0 androidboot.selinux=permissive buildvariant=user quiet SRC= DATA=/dev/sda SETUPWIZARD=0 vt.global_cursor_default=0 video=$(picture_size) BTW=$mode" \
@@ -180,7 +183,14 @@ menu_is_open() { # PICTURE WIDTH HEIGHT
   [ "$green" -gt 150 ] && [ "$green" -gt $((red + 30)) ] && [ "$green" -gt $((blue + 60)) ]
 }
 
-prepare() (
+prepare() {
+  local result=0
+  prepare_once first || result=$?
+  if [ "$result" = 3 ]; then result=0; prepare_once second || result=$?; fi
+  return "$result"
+}
+
+prepare_once() ( # first|second
   # Names without a path, because QEMU's commands don't take every character
   cd "$data" || exit 1
   rm -f ready ready.used ready.for ready.new screen.ppm
@@ -194,12 +204,14 @@ prepare() (
   trap '' PIPE
   tell() { kill -0 "$pid" 2>/dev/null && echo "$1" >&7; }
 
-  # If the menu isn't recognized, the game shows something else; that is fine as well
-  for ((i = 0; i < 180; i++)); do
+  # Sometimes Android takes forever. If the menu still isn't there the second time, the
+  # game probably shows something else first; that is fine as well.
+  for ((i = 0; i < 120; i++)); do
     tell "screendump screen.ppm" || exit 1
     sleep 0.5
     if menu_is_open screen.ppm "${size%x*}" "${size#*x}"; then sleep 1.5; break; fi
   done
+  if [ "$i" = 120 ] && [ "$1" = first ]; then exit 3; fi
   tell "stop" && tell "migrate_set_parameter max-bandwidth 100G" && tell "migrate -d file:ready.new" || exit 1
   until grep -aqi 'status:.*completed' prepare.log; do
     if grep -aqiE 'status:.*(failed|cancelled)' prepare.log; then exit 1; fi
@@ -258,15 +270,20 @@ cmd_install() {
 
 # The machine with a window, sound and gamepads
 show() { # MODE [more options of QEMU]
-  local mode="$1" audio=none line pid result=0
+  local mode="$1" audio=none line pid result=0 preload="" full=on
   shift
   if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/pulse/native" ]; then audio=pa; fi
   audio="${BLOCKTANKWARS_AUDIO:-$audio}"
   line="${XDG_RUNTIME_DIR:-$data}/block-tank-wars-gamepad"
   "$system/gamepad" "$line" 8>&- 9>&- &
   pid=$!
+  if [ -n "$window" ]; then full=off; fi
+  export BTW_WINDOW="${window:-960x540}"
+  # window.c; LD_PRELOAD has no way to write a path with these in it
+  case "$system" in *[\ :]*) ;; *) preload="$system/window.so" ;; esac
+  export BTW_GAMEPAD="$pid"
   (cd "$data" && machine "$mode" -audiodev "$audio,id=sound" "${sound[@]}" -serial "unix:$line,server=on,wait=off" \
-    -display "${BLOCKTANKWARS_DISPLAY:-gtk,full-screen=on,show-menubar=off,show-cursor=on,window-close=off,zoom-to-fit=on}" "$@") || result=1
+    -display "${BLOCKTANKWARS_DISPLAY:-gtk,full-screen=$full,show-menubar=off,show-cursor=on,window-close=off,zoom-to-fit=on}" "$@") || result=1
   kill "$pid" 2>/dev/null || true
   return "$result"
 }
@@ -276,7 +293,8 @@ cmd_play() {
   [ -f "$data/android.img" ] || die "The game is not installed yet. In a terminal, run: $me install /path/to/$apk_name"
   can_run
   exec 8> "$data/play.lock"
-  flock -n 8 || die "the game is already open, or about to"
+  # It may just be saving, without a window
+  flock -w 6 8 || die "the game is already open, or about to"
   take_disk "One moment, the game is almost ready."
   if [ "$quick" = 1 ] && ! is_ready && ! has_failed; then
     announce "Getting the game ready. It opens in about half a minute; the next time, it opens at once."
@@ -325,6 +343,12 @@ Comment=Tank battles in a world of blocks
 Exec="$data/block-tank-wars"
 Icon=block-tank-wars
 Categories=Game;
+StartupWMClass=qemu
+Actions=window;
+
+[Desktop Action window]
+Name=Play in a Window
+Exec="$data/block-tank-wars" window
 ENTRY
   if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$share/applications" || true; fi
   say "Added to your app menu."
@@ -340,6 +364,12 @@ cmd_status() {
 
 case "${1:-play}" in
   play) cmd_play ;;
+  window)
+    export BLOCKTANKWARS_WINDOW="${2:-${BLOCKTANKWARS_WINDOW:-960x540}}"
+    window="$BLOCKTANKWARS_WINDOW"
+    [[ "$window" =~ ^[0-9]+x[0-9]+$ ]] || die "the size should look like 960x540"
+    cmd_play
+    ;;
   install) cmd_install "${2:-}" ;;
   menu) cmd_menu ;;
   prepare) cmd_prepare ;;

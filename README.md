@@ -159,18 +159,25 @@ controls below don't exist; it is played by touch.
 | Shoot ahead | | Right trigger or shoulder button |
 | Menus | Mouse | Cross moves a cursor, A (the lowest button) presses |
 | Pause, back | Escape | Start or B |
-| Save and quit | Ctrl + Q | Hold Start and Select for a second |
+| Full screen or window | Ctrl + Alt + F | |
+| Save and quit | Ctrl + Q, or close the window | Hold Start and Select for a second |
 
 You can plug in or switch on a gamepad at any time, with a cable or Bluetooth. Any that Linux
 knows as a gamepad should work.
 
 **Leave the game with one of the ways above**, or with *Exit* in its own menu. That is when it
-saves your progress. The machine then turns itself off, which takes about three seconds.
+saves your progress. The window disappears at once, and the machine turns itself off three
+seconds later.
+
+**In a window**, about as large as a phone: right-click the game in the app menu and choose *Play
+in a Window*, or run `block-tank-wars window`. The picture has the 16:9 shape of a phone's screen
+then, and you can make the window larger or smaller.
 
 **The game opens in a second or two**, because Android has already been started: after each
 game, that is done for the next one, in the background. It takes about half a minute and keeps
 the processor busy. If you start the game in that time, it opens as soon as this is finished.
-The same half minute is needed before the game opens after an update of QEMU or Linux.
+The same half minute is needed before the game opens after an update of QEMU or Linux, and, if
+your screen isn't 16:9, after changing between full screen and window.
 
 Leave *Options → Control type* at its first setting; the second one, with two joysticks on the
 screen, doesn't fit the controls here. *Online game* doesn't work.
@@ -179,6 +186,7 @@ All commands:
 
 ```
 block-tank-wars                  start the game
+block-tank-wars window [SIZE]    start it in a window, 960x540 if you don't say how large
 block-tank-wars install [FILE]   set everything up from block-tank-wars-3-5.apk
 block-tank-wars menu             add the game to the app menu (not needed on NixOS)
 block-tank-wars prepare          get the next start ready; happens by itself after each game
@@ -192,6 +200,7 @@ folder and, if you used `menu`, also `~/.local/share/applications/block-tank-war
 
 These can be set before starting it:
 
+- `BLOCKTANKWARS_WINDOW=960x540`: always start in a window of this size.
 - `BLOCKTANKWARS_SIZE=960x540`: a smaller picture, if it isn't smooth; the default is 720 lines,
   as wide as your screen's shape needs. The game shows its frames per second at the top right.
 - `BLOCKTANKWARS_QUICKSTART=0`: don't prepare the next start. That saves 1 GB of disk space and
@@ -202,7 +211,7 @@ These can be set before starting it:
 
 **The machine** is [Android-x86](https://www.android-x86.org/) 7.1, the last version for 32-bit
 processors; the game only has 32-bit code. It starts from the original image, which is never
-written to. `android/build.sh` adds four small files to its initrd, the first thing Linux loads:
+written to. `android/build.sh` adds a few small files to its initrd, the first thing Linux loads:
 
 - `hook.sh` and `init.btw.rc` hook the others into Android's own start.
 - `run.sh` installs the game, the first time, and turns off everything the game doesn't need,
@@ -216,6 +225,10 @@ save all of its memory to the file `ready` (1 GB). The next game goes on from th
 only takes as long as reading the file. Each file is used once, since your progress changes
 the machine's disk, and it only fits the same versions of QEMU and Linux on the same PC. If
 there is no file that fits, the script makes one first.
+
+**The window** is QEMU's own. `window.c` is loaded into QEMU to change a few things about it: the
+button that closes it leaves the game properly, and it is hidden while the machine saves and
+turns itself off.
 
 **The controls.** The game only knows a touchscreen: a round joystick at the bottom left, and a
 tap where to shoot. `controls.c` takes over the machine's keyboard and mouse and pretends to be
@@ -241,7 +254,6 @@ one, on NixOS.
   gamepad in Linux; Steam can keep some for itself, so close Steam and try again.
 - **The picture is stretched:** it fits 4:3, 16:10 and 16:9 screens. On wider ones, the game's
   menus wouldn't fit, so it is stretched there. Leaving full screen helps.
-- **To leave full screen:** Ctrl + Alt + F.
 
 ## Licenses
 

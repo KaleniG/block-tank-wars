@@ -56,6 +56,7 @@ stdenv.mkDerivation {
       icon = "block-tank-wars";
       categories = [ "Game" ];
       startupWMClass = "qemu";
+      actions.window = { name = "Play in a Window"; exec = "block-tank-wars window"; };
     })
   ];
 
@@ -75,7 +76,7 @@ stdenv.mkDerivation {
     install -Dm644 icon.png $out/share/icons/hicolor/256x256/apps/block-tank-wars.png
     system=$out/share/block-tank-wars
     install -Dm644 -t $system system/kernel system/initrd.img
-    install -Dm755 -t $system system/gamepad
+    install -Dm755 -t $system system/gamepad system/window.so
     ln -s ${android} $system/android.iso
     runHook postInstall
   '';
