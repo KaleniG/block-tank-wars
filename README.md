@@ -1,6 +1,6 @@
-<img src="icon.png" width="96" align="right" alt="">
+<p align="center"><img src="icon.png" width="128" alt=""></p>
 
-# Block Tank Wars
+<h1 align="center">Block Tank Wars</h1>
 
 *Block Tank Wars* is an Android game by Cube Software: tank battles in a small town made of
 blocks, seen from above. It is no longer in the Play Store. This plays it on a Linux PC, in
