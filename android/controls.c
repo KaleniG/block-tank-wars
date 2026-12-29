@@ -64,7 +64,7 @@ static int drawn(int v) { return v + v * 86 / 100 * (asp_w * 9 - asp_h * 16) / (
 
 #define TAP_MS 60           /* a shot is a short tap ... */
 #define PAUSE_MS 60         /* ... and another one after this, as long as you hold it */
-#define LAND_MS 80          /* a finger lands on the joystick, and may move after this */
+#define LAND_MS 120         /* a finger lands on the joystick, and may move after this */
 #define REST_MS 1500        /* and is lifted this long after you stop driving */
 
 /* ── output ────────────────────────────────────────────────────────────────── */

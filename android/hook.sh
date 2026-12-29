@@ -1,6 +1,6 @@
 # Android-x86 reads this while it starts, before Android itself: put our files into
 # Android's (temporary) root folder and have its init start run.sh later.
-mkdir -p btw
+mkdir -p btw/zeros
 cp /btw/run.sh /btw/controls btw/
 chmod 755 btw btw/controls
 cp /btw/init.btw.rc .

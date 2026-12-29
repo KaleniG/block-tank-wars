@@ -8,9 +8,12 @@ set -euo pipefail
 
 # ── where things are (all can be set from outside) ──────────────────────────
 data="${BLOCKTANKWARS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/block-tank-wars}"
+case "$data" in /*) ;; *) data="$PWD/$data" ;; esac
 size="${BLOCKTANKWARS_SIZE:-auto}"
+quick="${BLOCKTANKWARS_QUICKSTART:-1}"
 qemu="${QEMU:-qemu-system-x86_64}"
 here="$(cd "$(dirname "$0")" && pwd)"
+self="$here/$(basename "$0")"
 me="$0"
 if [ -n "${BLOCKTANKWARS_PACKAGED:-}" ]; then me="block-tank-wars"; fi
 # Android's files: android.iso, kernel, initrd.img and the program gamepad. The Nix
@@ -29,6 +32,7 @@ Usage: block-tank-wars [command]
   play               start the game (default)
   install [FILE]     set everything up; FILE is block-tank-wars-3-5.apk
   menu               add the game to your app menu (not needed on NixOS)
+  prepare            get the next start ready; happens by itself after each game
   status             show what is installed where
 
 Without FILE, the game is looked for next to this script, in the current folder and
@@ -45,6 +49,14 @@ die() {
     notify-send --app-name="Block Tank Wars" --icon=block-tank-wars "Block Tank Wars" "$*" 2>/dev/null || true
   fi
   exit 1
+}
+
+# Something that takes a while, and shows no window
+announce() {
+  say "$*"
+  if [ ! -t 1 ] && command -v notify-send >/dev/null; then
+    notify-send --app-name="Block Tank Wars" --icon=block-tank-wars --hint=byte:transient:1 "Block Tank Wars" "$*" 2>/dev/null || true
+  fi
 }
 
 need() {
@@ -107,12 +119,13 @@ picture_size() {
   echo "${width}x720"
 }
 
+# In a subshell only, which QEMU then takes the place of
 machine() { # MODE [more options of QEMU]
   local mode="$1" cpus
   shift
   cpus="$(nproc)"
   [ "$cpus" -le 8 ] || cpus=8
-  "$qemu" -name "Block Tank Wars" -enable-kvm -cpu host -smp "$cpus" -m 2048 \
+  exec ${limit:-} "$qemu" -name "Block Tank Wars" -enable-kvm -cpu host -smp "$cpus" -m 2048 \
     -machine pc,vmport=off,i8042=off -nodefaults -no-user-config -nic none -vga std \
     -kernel "$system/kernel" -initrd "$system/initrd.img" \
     -append "root=/dev/ram0 androidboot.selinux=permissive buildvariant=user quiet SRC= DATA=/dev/sda SETUPWIZARD=0 vt.global_cursor_default=0 video=$(picture_size) BTW=$mode" \
@@ -120,6 +133,85 @@ machine() { # MODE [more options of QEMU]
     -drive "file=$system/android.iso,media=cdrom,readonly=on,if=ide,index=2" \
     -device virtio-keyboard-pci -device virtio-tablet-pci -serial null "$@"
 }
+
+# ── starting at once ────────────────────────────────────────────────────────
+# Starting Android takes half a minute. So that nobody has to wait for it, this is done
+# after each game, without a window, until the game's menu is there. That machine is then
+# frozen and saved to the file `ready`, and the next game goes on from there.
+
+# What the file only fits together with: this version of everything, on this PC
+fingerprint() {
+  declare -f machine | sha256sum
+  sha256sum < "$system/initrd.img"
+  "$qemu" --version | head -n 1
+  picture_size
+  uname -r
+  nproc
+  grep -m 2 -E '^(model name|flags)' /proc/cpuinfo
+}
+
+# ... and the disk as it was at that moment
+disk() { stat -c '%s %i %y' "$data/android.img"; }
+
+is_ready() { [ -f "$data/ready" ] && [ "$(cat "$data/ready.for" 2>/dev/null)" = "$(disk; fingerprint)" ]; }
+
+# Where it doesn't work, don't try again at every start, only the next day
+remember_failure() { fingerprint > "$data/ready.failed"; }
+has_failed() {
+  [ "$(cat "$data/ready.failed" 2>/dev/null)" = "$(fingerprint)" ] &&
+    [ $(($(date +%s) - $(stat -c %Y "$data/ready.failed"))) -lt 86400 ]
+}
+
+# Two of these machines on one disk would ruin it.
+take_disk() { # [WHAT TO SAY IF THAT TAKES A WHILE]
+  exec 9> "$data/lock"
+  if flock -n 9; then return; fi
+  if [ -n "${1:-}" ]; then announce "$1"; fi
+  flock -w 200 9 || die "the game is already running"
+}
+
+sound=(-device intel-hda -device "hda-output,audiodev=sound")
+
+# The green button in the game's menu, in a picture of the machine's screen
+menu_is_open() { # PICTURE WIDTH HEIGHT
+  local red green blue at=$((($3 * 51 / 100) * $2 + $2 / 2 - $3 / 10)) header="P6 $2 $3 255 "
+  [ "$(stat -c %s "$1" 2>/dev/null)" = $(($2 * $3 * 3 + ${#header})) ] || return 1
+  read -r red green blue < <(od -An -tu1 -j $((at * 3 + ${#header})) -N 3 "$1")
+  [ "$green" -gt 150 ] && [ "$green" -gt $((red + 30)) ] && [ "$green" -gt $((blue + 60)) ]
+}
+
+prepare() (
+  # Names without a path, because QEMU's commands don't take every character
+  cd "$data" || exit 1
+  rm -f ready ready.used ready.for ready.new screen.ppm
+  size="$(picture_size)"
+  limit="timeout 180"
+  exec 7> >(machine prepare -audiodev none,id=sound "${sound[@]}" -serial null -display none \
+    -global migration.store-global-state=off -monitor stdio > prepare.log 2>&1)
+  pid=$!
+  trap 'kill $pid 2>/dev/null || true; rm -f ready.new screen.ppm' EXIT
+  trap 'exit 1' INT TERM HUP
+  trap '' PIPE
+  tell() { kill -0 "$pid" 2>/dev/null && echo "$1" >&7; }
+
+  # If the menu isn't recognized, the game shows something else; that is fine as well
+  for ((i = 0; i < 180; i++)); do
+    tell "screendump screen.ppm" || exit 1
+    sleep 0.5
+    if menu_is_open screen.ppm "${size%x*}" "${size#*x}"; then sleep 1.5; break; fi
+  done
+  tell "stop" && tell "migrate_set_parameter max-bandwidth 100G" && tell "migrate -d file:ready.new" || exit 1
+  until grep -aqi 'status:.*completed' prepare.log; do
+    if grep -aqiE 'status:.*(failed|cancelled)' prepare.log; then exit 1; fi
+    tell "info migrate" || exit 1
+    sleep 0.1
+  done
+  tell "quit"
+  wait "$pid" || exit 1
+  sync ready.new android.img
+  { disk; fingerprint; } > ready.for
+  mv ready.new ready
+)
 
 can_run() {
   need "$qemu"
@@ -139,6 +231,7 @@ cmd_install() {
     read -r answer
     [ "$answer" = yes ] || die "nothing was changed"
   fi
+  take_disk
   make_system
   if [ ! "$apk" -ef "$data/$apk_name" ]; then cp "$apk" "$data/$apk_name"; chmod u+w "$data/$apk_name"; fi
 
@@ -152,30 +245,68 @@ cmd_install() {
   mv "$stage/local/btw/game.apk" "$data/$apk_name"
   rmdir "$stage/local/btw" "$stage/local" "$stage"
   mv "$data/android.img.new" "$data/android.img"
-  timeout 300 bash -c "$(declare -f machine picture_size); $(declare -p data size qemu system); machine setup -display none -serial 'file:$data/setup.log'" ||
+  (limit="timeout 300"; machine setup -display none -serial "file:$data/setup.log") ||
     die "Android did not start; see $data/setup.log"
   grep -q Success "$data/setup.log" || die "Android could not install the game: $(tr -d '\r\0' < "$data/setup.log")"
+  if [ "$quick" = 1 ]; then
+    say "Preparing the first start (half a minute)"
+    prepare || remember_failure
+  fi
   say "Done. Start it with: $me"
   if [ -z "${BLOCKTANKWARS_PACKAGED:-}" ]; then echo "To add it to your app menu: $me menu"; fi
 }
 
-cmd_play() {
-  local audio=none pad pid
-  [ -f "$data/android.img" ] || die "The game is not installed yet. In a terminal, run: $me install /path/to/$apk_name"
-  can_run
+# The machine with a window, sound and gamepads
+show() { # MODE [more options of QEMU]
+  local mode="$1" audio=none line pid result=0
+  shift
   if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/pulse/native" ]; then audio=pa; fi
   audio="${BLOCKTANKWARS_AUDIO:-$audio}"
-  pad="${XDG_RUNTIME_DIR:-$data}/block-tank-wars-gamepad"
-  # Two of these machines on one disk would ruin it.
-  exec 9> "$data/lock"
-  flock -n 9 || die "the game is already running"
-  "$system/gamepad" "$pad" 9>&- &
+  line="${XDG_RUNTIME_DIR:-$data}/block-tank-wars-gamepad"
+  "$system/gamepad" "$line" 8>&- 9>&- &
   pid=$!
-  machine play \
-    -audiodev "$audio,id=sound" -device intel-hda -device hda-output,audiodev=sound \
-    -serial "unix:$pad,server=on,wait=off" \
-    -display "${BLOCKTANKWARS_DISPLAY:-gtk,full-screen=on,show-menubar=off,show-cursor=on,window-close=off,zoom-to-fit=on}" || true
+  (cd "$data" && machine "$mode" -audiodev "$audio,id=sound" "${sound[@]}" -serial "unix:$line,server=on,wait=off" \
+    -display "${BLOCKTANKWARS_DISPLAY:-gtk,full-screen=on,show-menubar=off,show-cursor=on,window-close=off,zoom-to-fit=on}" "$@") || result=1
   kill "$pid" 2>/dev/null || true
+  return "$result"
+}
+
+cmd_play() {
+  local started
+  [ -f "$data/android.img" ] || die "The game is not installed yet. In a terminal, run: $me install /path/to/$apk_name"
+  can_run
+  exec 8> "$data/play.lock"
+  flock -n 8 || die "the game is already open, or about to"
+  take_disk "One moment, the game is almost ready."
+  if [ "$quick" = 1 ] && ! is_ready && ! has_failed; then
+    announce "Getting the game ready. It opens in about half a minute; the next time, it opens at once."
+    prepare || remember_failure
+  fi
+
+  started=$SECONDS
+  if [ "$quick" = 1 ] && is_ready; then
+    # Only once: from here on, the disk changes, and the file no longer fits
+    mv "$data/ready" "$data/ready.used"
+    if show prepare -incoming file:ready.used; then started=""; fi
+    rm -f "$data/ready.used" "$data/ready.for"
+    # QEMU gives up at once if the file is damaged; then start Android after all
+    if [ -n "$started" ] && [ $((SECONDS - started)) -ge 15 ]; then started=""; fi
+  fi
+  if [ -n "$started" ]; then show play || true; fi
+
+  exec 9>&-
+  if [ "$quick" = 1 ] && ! has_failed; then
+    setsid nice "$self" prepare < /dev/null > /dev/null 2>&1 8>&- &
+  fi
+}
+
+cmd_prepare() {
+  [ -f "$data/android.img" ] || die "the game is not installed yet"
+  can_run
+  take_disk
+  rm -f "$data/ready.failed"
+  if is_ready; then return; fi
+  prepare || { remember_failure; die "that did not work; see $data/prepare.log"; }
 }
 
 cmd_menu() {
@@ -201,6 +332,7 @@ ENTRY
 
 cmd_status() {
   echo "Game    : $(if [ -f "$data/android.img" ]; then echo "$data"; else echo 'not installed'; fi)"
+  echo "Start   : $(if [ -f "$data/android.img" ] && is_ready; then echo 'at once'; else echo 'takes half a minute'; fi)"
   echo "Android : $(if [ -f "$system/initrd.img" ]; then echo "$system"; else echo 'not there yet'; fi)"
   echo "QEMU    : $(command -v "$qemu" || echo 'not installed')"
   echo "KVM     : $(if [ -w /dev/kvm ]; then echo 'works'; else echo 'not available'; fi)"
@@ -210,6 +342,7 @@ case "${1:-play}" in
   play) cmd_play ;;
   install) cmd_install "${2:-}" ;;
   menu) cmd_menu ;;
+  prepare) cmd_prepare ;;
   status) cmd_status ;;
   -h | --help | help) usage ;;
   *) usage >&2; exit 2 ;;

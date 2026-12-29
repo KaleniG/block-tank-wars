@@ -6,9 +6,9 @@
 blocks, seen from above. It is no longer in the Play Store. This plays it on a Linux PC, in
 full screen, with keyboard and mouse or with a gamepad.
 
-It starts a small Android machine (QEMU) that shows nothing but the game, and turns it off
-when you leave the game. The game is not changed. The machine has no internet connection, so
-there are no ads, and nothing is sent anywhere.
+It runs a small Android machine (QEMU) that shows nothing but the game, opens right in the
+game's menu, and is gone when you leave the game. The game is not changed. The machine has no
+internet connection, so there are no ads, and nothing is sent anywhere.
 
 - [What you need](#what-you-need)
 - [NixOS](#nixos) · [Debian, Ubuntu, Mint](#debian-ubuntu-mint) · [Fedora](#fedora) ·
@@ -32,7 +32,7 @@ Compare the checksum: many sites offer changed versions of this game ("MOD", "un
 money"). The original is signed by `O=CubeTanks`, and asks for internet and storage only.
 
 Also a PC with virtualization turned on in its BIOS or UEFI (called SVM on AMD, VT-x on
-Intel), about 2 GB of disk space and 2 GB of free memory. The processor draws the pictures,
+Intel), about 3 GB of disk space and 2 GB of free memory. The processor draws the pictures,
 so a quick one with several cores helps; the graphics card doesn't matter.
 
 ## NixOS
@@ -167,6 +167,11 @@ knows as a gamepad should work.
 **Leave the game with one of the ways above**, or with *Exit* in its own menu. That is when it
 saves your progress. The machine then turns itself off, which takes about three seconds.
 
+**The game opens in a second or two**, because Android has already been started: after each
+game, that is done for the next one, in the background. It takes about half a minute and keeps
+the processor busy. If you start the game in that time, it opens as soon as this is finished.
+The same half minute is needed before the game opens after an update of QEMU or Linux.
+
 Leave *Options → Control type* at its first setting; the second one, with two joysticks on the
 screen, doesn't fit the controls here. *Online game* doesn't work.
 
@@ -176,6 +181,7 @@ All commands:
 block-tank-wars                  start the game
 block-tank-wars install [FILE]   set everything up from block-tank-wars-3-5.apk
 block-tank-wars menu             add the game to the app menu (not needed on NixOS)
+block-tank-wars prepare          get the next start ready; happens by itself after each game
 block-tank-wars status           show what is installed where
 ```
 
@@ -188,6 +194,8 @@ These can be set before starting it:
 
 - `BLOCKTANKWARS_SIZE=960x540`: a smaller picture, if it isn't smooth; the default is 720 lines,
   as wide as your screen's shape needs. The game shows its frames per second at the top right.
+- `BLOCKTANKWARS_QUICKSTART=0`: don't prepare the next start. That saves 1 GB of disk space and
+  the work after each game, but you see Android starting for half a minute.
 - `BLOCKTANKWARS_DIR`: another folder for the game and your progress.
 
 ## How it works
@@ -201,6 +209,13 @@ written to. `android/build.sh` adds four small files to its initrd, the first th
   such as the Play Store and all Google services. After that it starts the game, waits until it
   is closed, and turns the machine off.
 - `controls` (from `controls.c`) are the controls.
+
+**The quick start.** After each game, the script starts the machine once more, without a window,
+and looks at its screen until the game's menu is there. It then freezes the machine and has QEMU
+save all of its memory to the file `ready` (1 GB). The next game goes on from that moment, which
+only takes as long as reading the file. Each file is used once, since your progress changes
+the machine's disk, and it only fits the same versions of QEMU and Linux on the same PC. If
+there is no file that fits, the script makes one first.
 
 **The controls.** The game only knows a touchscreen: a round joystick at the bottom left, and a
 tap where to shoot. `controls.c` takes over the machine's keyboard and mouse and pretends to be
@@ -218,6 +233,8 @@ one, on NixOS.
 
 - **"this needs /dev/kvm":** turn on virtualization in the BIOS or UEFI. If it is on, add
   yourself to the group `kvm` and log out and back in.
+- **It never opens at once:** run `block-tank-wars prepare`; if that fails, it says where to
+  look. It needs QEMU 8.2 or newer, and 1 GB of free disk space.
 - **It isn't smooth:** see `BLOCKTANKWARS_SIZE` above, and close other programs that keep the
   processor busy.
 - **The gamepad does nothing:** press a button after connecting it. It has to show up as a

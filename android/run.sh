@@ -1,6 +1,7 @@
 #!/system/bin/sh
-# Runs inside Android as soon as it is up. With BTW=setup it installs the game, once;
-# otherwise it starts the game, and turns the machine off when the game is closed.
+# Runs inside Android as soon as it is up. With BTW=setup it installs the game, once.
+# Otherwise it starts the game, and turns the machine off when the game is closed. With
+# BTW=prepare the machine will be frozen in the game's menu and saved to a file.
 PATH=/sbin:/system/bin:/system/xbin
 game=com.CubeTanks.CubeTanks
 
@@ -43,6 +44,16 @@ off() {
   reboot -p
 }
 
+# Fill the unused memory with zeros once: that way it takes no space in the file
+clear_memory() {
+  mount -t tmpfs -o size=2g tmpfs /btw/zeros
+  sync
+  echo 3 > /proc/sys/vm/drop_caches
+  free=$(sed -n 's/MemFree: *\([0-9]*\) kB/\1/p' /proc/meminfo)
+  dd if=/dev/zero of=/btw/zeros/file bs=1048576 count=$((free / 1024 - 250)) 2>/dev/null
+  umount /btw/zeros
+}
+
 play() {
   size=$(sed "s/.*video=\([0-9x]*\).*/\1/" /proc/cmdline)
   /btw/controls ${size%x*} ${size#*x} &
@@ -55,5 +66,6 @@ play() {
 
 case "$(cat /proc/cmdline)" in
   *BTW=setup*) setup ;;
+  *BTW=prepare*) clear_memory; play ;;
   *BTW=play*) play ;;
 esac
