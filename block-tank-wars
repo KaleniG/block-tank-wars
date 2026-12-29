@@ -9,7 +9,9 @@ set -euo pipefail
 # ── where things are (all can be set from outside) ──────────────────────────
 data="${BLOCKTANKWARS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/block-tank-wars}"
 case "$data" in /*) ;; *) data="$PWD/$data" ;; esac
-size="${BLOCKTANKWARS_SIZE:-auto}"
+# Like a phone. More would be too much work for the processor, which draws everything here;
+# a wider picture doesn't have enough room for the game's menus.
+size="${BLOCKTANKWARS_SIZE:-1280x720}"
 window="${BLOCKTANKWARS_WINDOW:-}" # empty: full screen
 quick="${BLOCKTANKWARS_QUICKSTART:-1}"
 qemu="${QEMU:-qemu-system-x86_64}"
@@ -31,6 +33,7 @@ usage() {
 Usage: block-tank-wars [command]
 
   play               start the game (default)
+  choose             ask whether to start it in full screen or in a window
   window [SIZE]      start it in a window; SIZE is 960x540 if you don't say
   install [FILE]     set everything up; FILE is block-tank-wars-3-5.apk
   menu               add the game to your app menu (not needed on NixOS)
@@ -102,26 +105,6 @@ make_system() {
 }
 
 # ── the machine ─────────────────────────────────────────────────────────────
-# 720 lines, and as wide as the (largest) screen is: more would be too much work for
-# the processor, which draws everything here.
-picture_size() {
-  local card mode w h width=1280 most=0
-  if [ "$size" != auto ]; then echo "$size"; return; fi
-  if [ -n "$window" ]; then echo 1280x720; return; fi # like a phone
-  for card in /sys/class/drm/card*-*; do
-    [ "$(cat "$card/status" 2>/dev/null)" = connected ] || continue
-    mode="$(head -n 1 "$card/modes" 2>/dev/null)"
-    w="${mode%%x*}" h="${mode#*x}" h="${h%%[!0-9]*}"
-    if [ "${w:-0}" -gt 0 ] && [ "${h:-0}" -gt 0 ] && [ $((w * h)) -gt "$most" ]; then
-      most=$((w * h))
-      width=$((720 * w / h / 8 * 8))
-    fi
-  done
-  # Any wider, and the game's menus don't fit; the picture is stretched instead.
-  if [ "$width" -lt 960 ]; then width=960; elif [ "$width" -gt 1280 ]; then width=1280; fi
-  echo "${width}x720"
-}
-
 # In a subshell only, which QEMU then takes the place of
 machine() { # MODE [more options of QEMU]
   local mode="$1" cpus
@@ -131,9 +114,9 @@ machine() { # MODE [more options of QEMU]
   exec ${limit:-} env ${preload:+"LD_PRELOAD=$preload"} "$qemu" -name "Block Tank Wars" -enable-kvm -cpu host -smp "$cpus" -m 2048 \
     -machine pc,vmport=off,i8042=off -nodefaults -no-user-config -nic none -vga std \
     -kernel "$system/kernel" -initrd "$system/initrd.img" \
-    -append "root=/dev/ram0 androidboot.selinux=permissive buildvariant=user quiet SRC= DATA=/dev/sda SETUPWIZARD=0 vt.global_cursor_default=0 video=$(picture_size) BTW=$mode" \
-    -drive "file=$data/android.img,format=raw,if=ide,index=0,cache=writeback" \
-    -drive "file=$system/android.iso,media=cdrom,readonly=on,if=ide,index=2" \
+    -append "root=/dev/ram0 androidboot.selinux=permissive buildvariant=user quiet SRC= DATA=/dev/vdb SETUPWIZARD=0 vt.global_cursor_default=0 video=$size BTW=$mode" \
+    -drive "file=$system/android.iso,format=raw,readonly=on,if=virtio,index=0" \
+    -drive "file=$data/android.img,format=raw,cache=writeback,if=virtio,index=1" \
     -device virtio-keyboard-pci -device virtio-tablet-pci -serial null "$@"
 }
 
@@ -147,7 +130,7 @@ fingerprint() {
   declare -f machine | sha256sum
   sha256sum < "$system/initrd.img"
   "$qemu" --version | head -n 1
-  picture_size
+  echo "$size"
   uname -r
   nproc
   grep -m 2 -E '^(model name|flags)' /proc/cpuinfo
@@ -194,7 +177,6 @@ prepare_once() ( # first|second
   # Names without a path, because QEMU's commands don't take every character
   cd "$data" || exit 1
   rm -f ready ready.used ready.for ready.new screen.ppm
-  size="$(picture_size)"
   limit="timeout 180"
   exec 7> >(machine prepare -audiodev none,id=sound "${sound[@]}" -serial null -display none \
     -global migration.store-global-state=off -monitor stdio > prepare.log 2>&1)
@@ -278,7 +260,7 @@ show() { # MODE [more options of QEMU]
   "$system/gamepad" "$line" 8>&- 9>&- &
   pid=$!
   if [ -n "$window" ]; then full=off; fi
-  export BTW_WINDOW="${window:-960x540}"
+  export BTW_WINDOW="${window:-960x540}" BTW_PICTURE="$size"
   # window.c; LD_PRELOAD has no way to write a path with these in it
   case "$system" in *[\ :]*) ;; *) preload="$system/window.so" ;; esac
   export BTW_GAMEPAD="$pid"
@@ -318,6 +300,24 @@ cmd_play() {
   fi
 }
 
+# What the app menu starts
+cmd_choose() {
+  local answer="" result=0
+  if command -v zenity >/dev/null; then
+    answer="$(zenity --question --title="Block Tank Wars" --icon=block-tank-wars \
+      --text="How do you want to play?" --ok-label="Full Screen" --cancel-label="Cancel" \
+      --extra-button="Small Window" 2>/dev/null)" || result=$?
+    if [ "$answer" = "Small Window" ]; then
+      window="${window:-960x540}"
+    elif [ "$result" = 1 ]; then
+      return
+    elif [ "$result" = 0 ]; then
+      window=""
+    fi # anything else: the question didn't work, so just start
+  fi
+  cmd_play
+}
+
 cmd_prepare() {
   [ -f "$data/android.img" ] || die "the game is not installed yet"
   can_run
@@ -340,14 +340,18 @@ cmd_menu() {
 Type=Application
 Name=Block Tank Wars
 Comment=Tank battles in a world of blocks
-Exec="$data/block-tank-wars"
+Exec="$data/block-tank-wars" choose
 Icon=block-tank-wars
 Categories=Game;
 StartupWMClass=qemu
-Actions=window;
+Actions=full;window;
+
+[Desktop Action full]
+Name=Play in Full Screen
+Exec="$data/block-tank-wars" play
 
 [Desktop Action window]
-Name=Play in a Window
+Name=Play in a Small Window
 Exec="$data/block-tank-wars" window
 ENTRY
   if command -v update-desktop-database >/dev/null; then update-desktop-database -q "$share/applications" || true; fi
@@ -364,9 +368,9 @@ cmd_status() {
 
 case "${1:-play}" in
   play) cmd_play ;;
+  choose) cmd_choose ;;
   window)
-    export BLOCKTANKWARS_WINDOW="${2:-${BLOCKTANKWARS_WINDOW:-960x540}}"
-    window="$BLOCKTANKWARS_WINDOW"
+    window="${2:-${window:-960x540}}"
     [[ "$window" =~ ^[0-9]+x[0-9]+$ ]] || die "the size should look like 960x540"
     cmd_play
     ;;

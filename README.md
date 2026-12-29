@@ -93,7 +93,7 @@ There is also `overlays.default`, which adds `pkgs.block-tank-wars`.
 ## Debian, Ubuntu, Mint
 
 ```sh
-sudo apt install qemu-system-x86 qemu-system-gui e2fsprogs curl libarchive-tools cpio gcc libc6-dev
+sudo apt install qemu-system-x86 qemu-system-gui zenity e2fsprogs curl libarchive-tools cpio gcc libc6-dev
 sudo adduser "$USER" kvm    # then log out and back in
 ```
 
@@ -110,7 +110,7 @@ The first command also downloads Android-x86, a free Android for PCs (740 MB).
 ## Fedora
 
 ```sh
-sudo dnf install qemu-kvm qemu-ui-gtk qemu-audio-pa e2fsprogs curl bsdtar cpio gcc
+sudo dnf install qemu-kvm qemu-ui-gtk qemu-audio-pa zenity e2fsprogs curl bsdtar cpio gcc
 ```
 
 Then the same three commands as for [Debian](#debian-ubuntu-mint).
@@ -118,7 +118,7 @@ Then the same three commands as for [Debian](#debian-ubuntu-mint).
 ## Arch
 
 ```sh
-sudo pacman -S qemu-desktop e2fsprogs curl libarchive cpio gcc
+sudo pacman -S qemu-desktop zenity e2fsprogs curl libarchive cpio gcc
 ```
 
 Then the same three commands as for [Debian](#debian-ubuntu-mint).
@@ -126,8 +126,8 @@ Then the same three commands as for [Debian](#debian-ubuntu-mint).
 ## Other Linux
 
 Install QEMU for x86 with its GTK window, and `mkfs.ext4`, `curl`, `bsdtar`, `cpio` and
-`gcc`. You need to be allowed to use `/dev/kvm`. Then use the same three commands as for
-[Debian](#debian-ubuntu-mint).
+`gcc`. With `zenity`, the app menu entry can ask how to start. You need to be allowed to use
+`/dev/kvm`. Then use the same three commands as for [Debian](#debian-ubuntu-mint).
 
 ## Windows and macOS
 
@@ -169,15 +169,15 @@ knows as a gamepad should work.
 saves your progress. The window disappears at once, and the machine turns itself off three
 seconds later.
 
-**In a window**, about as large as a phone: right-click the game in the app menu and choose *Play
-in a Window*, or run `block-tank-wars window`. The picture has the 16:9 shape of a phone's screen
-then, and you can make the window larger or smaller.
+**Full screen or a small window:** started from the app menu, the game asks. The window is about as
+large as a phone, and you can make it larger or smaller. To skip the question, right-click the game
+in the app menu, or run `block-tank-wars` or `block-tank-wars window`. The picture always has the
+16:9 shape of a phone's screen; on other screens it has black bars.
 
 **The game opens in a second or two**, because Android has already been started: after each
 game, that is done for the next one, in the background. It takes about half a minute and keeps
 the processor busy. If you start the game in that time, it opens as soon as this is finished.
-The same half minute is needed before the game opens after an update of QEMU or Linux, and, if
-your screen isn't 16:9, after changing between full screen and window.
+The same half minute is needed before the game opens after an update of QEMU or Linux.
 
 Leave *Options → Control type* at its first setting; the second one, with two joysticks on the
 screen, doesn't fit the controls here. *Online game* doesn't work.
@@ -185,7 +185,8 @@ screen, doesn't fit the controls here. *Online game* doesn't work.
 All commands:
 
 ```
-block-tank-wars                  start the game
+block-tank-wars                  start the game in full screen
+block-tank-wars choose           ask whether to use full screen or a window
 block-tank-wars window [SIZE]    start it in a window, 960x540 if you don't say how large
 block-tank-wars install [FILE]   set everything up from block-tank-wars-3-5.apk
 block-tank-wars menu             add the game to the app menu (not needed on NixOS)
@@ -200,9 +201,9 @@ folder and, if you used `menu`, also `~/.local/share/applications/block-tank-war
 
 These can be set before starting it:
 
-- `BLOCKTANKWARS_WINDOW=960x540`: always start in a window of this size.
-- `BLOCKTANKWARS_SIZE=960x540`: a smaller picture, if it isn't smooth; the default is 720 lines,
-  as wide as your screen's shape needs. The game shows its frames per second at the top right.
+- `BLOCKTANKWARS_WINDOW=960x540`: start in a window of this size if nothing else is said.
+- `BLOCKTANKWARS_SIZE=960x540`: a coarser picture, if it isn't smooth; the default is 1280x720. The
+  game shows its frames per second at the top right.
 - `BLOCKTANKWARS_QUICKSTART=0`: don't prepare the next start. That saves 1 GB of disk space and
   the work after each game, but you see Android starting for half a minute.
 - `BLOCKTANKWARS_DIR`: another folder for the game and your progress.
@@ -227,8 +228,8 @@ the machine's disk, and it only fits the same versions of QEMU and Linux on the 
 there is no file that fits, the script makes one first.
 
 **The window** is QEMU's own. `window.c` is loaded into QEMU to change a few things about it: the
-button that closes it leaves the game properly, and it is hidden while the machine saves and
-turns itself off.
+button that closes it leaves the game properly, it is hidden while the machine saves and turns
+itself off, and the picture isn't stretched.
 
 **The controls.** The game only knows a touchscreen: a round joystick at the bottom left, and a
 tap where to shoot. `controls.c` takes over the machine's keyboard and mouse and pretends to be
@@ -252,12 +253,10 @@ one, on NixOS.
   processor busy.
 - **The gamepad does nothing:** press a button after connecting it. It has to show up as a
   gamepad in Linux; Steam can keep some for itself, so close Steam and try again.
-- **The picture is stretched:** it fits 4:3, 16:10 and 16:9 screens. On wider ones, the game's
-  menus wouldn't fit, so it is stretched there. Leaving full screen helps.
 
 ## Licenses
 
-- The script, the two programs, the Nix files and this text: [MIT](LICENSE).
+- The script, the small programs, the Nix files and this text: [MIT](LICENSE).
 - *Block Tank Wars* and its pictures, including `icon.png`: © Cube Software. This project has
   nothing to do with them. Please don't upload the game here or ask for it in the issues.
 - Android-x86 is free software with parts by Google that aren't. It is not included; it is

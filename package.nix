@@ -12,6 +12,7 @@
 , gnugrep
 , libnotify
 , util-linux
+, zenity
   # Where the game and its progress are kept, e.g. "$HOME/Games/BlockTankWars".
   # null: ~/.local/share/block-tank-wars
 , gameFolder ? null
@@ -28,7 +29,7 @@ let
 
   wrapperArgs = [
     "--set" "BLOCKTANKWARS_PACKAGED" "1"
-    "--prefix" "PATH" ":" (lib.makeBinPath [ qemu_kvm coreutils e2fsprogs gnugrep libnotify util-linux ])
+    "--prefix" "PATH" ":" (lib.makeBinPath [ qemu_kvm coreutils e2fsprogs gnugrep libnotify util-linux zenity ])
   ] ++ lib.optionals (gameFolder != null) [
     # Double quotes, so that $HOME in it works.
     "--run" ''export BLOCKTANKWARS_DIR="''${BLOCKTANKWARS_DIR:-${gameFolder}}"''
@@ -52,11 +53,12 @@ stdenv.mkDerivation {
       name = "block-tank-wars";
       desktopName = "Block Tank Wars";
       comment = "Tank battles in a world of blocks";
-      exec = "block-tank-wars";
+      exec = "block-tank-wars choose";
       icon = "block-tank-wars";
       categories = [ "Game" ];
       startupWMClass = "qemu";
-      actions.window = { name = "Play in a Window"; exec = "block-tank-wars window"; };
+      actions.full = { name = "Play in Full Screen"; exec = "block-tank-wars play"; };
+      actions.window = { name = "Play in a Small Window"; exec = "block-tank-wars window"; };
     })
   ];
 
